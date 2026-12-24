@@ -827,6 +827,14 @@ function loadNetworkInfo() {
     el.netBox.classList.add('show');
   }).catch(() => {});
 }
+/* EXE 启动器传入的登录凭据：仅用地址栏 #token= 本地传递，随后立即清除 */
+try {
+  const m = location.hash.match(/[#&]token=([^&]+)/);
+  if (m) {
+    saveToken(decodeURIComponent(m[1]), '');
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+} catch (_) {}
 loadNetworkInfo();
 function chooseDevice(mode) {
   deviceMode = mode;

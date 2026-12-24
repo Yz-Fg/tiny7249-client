@@ -15,15 +15,20 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
+import urllib.error
+import urllib.parse
+import urllib.request
 from urllib.parse import urlparse
 
 APP_NAME = "7249 小世界"
 APP_DATA = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Tiny7249")
 SAVES_DIR = os.path.join(APP_DATA, "saves")
 SERVERS_FILE = os.path.join(APP_DATA, "servers.json")
+AUTH_FILE = os.path.join(APP_DATA, "auth.json")
 
 
 def resource_path(rel):
@@ -54,6 +59,63 @@ def load_servers():
 def save_servers(items):
     with open(SERVERS_FILE, "w", encoding="utf-8") as f:
         json.dump({"servers": items}, f, ensure_ascii=False, indent=2)
+
+
+def load_auth():
+    """按服务器链接分开保存登录凭据，避免多个服务器之间串号"""
+    try:
+        with open(AUTH_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and isinstance(data.get("servers"), dict):
+            return data
+    except Exception:
+        pass
+    return {"servers": {}}
+
+
+def save_auth(data):
+    with open(AUTH_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def auth_for(url):
+    return load_auth()["servers"].get(normalize_url(url)) or {}
+
+
+def clear_auth():
+    save_auth({"servers": {}})
+
+
+def verify_login(server_url, account, password):
+    """向目标服务器校验游戏号和密码；成功返回 (登录结果, None)，失败返回 (None, 原因)"""
+    url = normalize_url(server_url)
+    if not url:
+        return None, "请输入有效的服务器链接"
+    account = (account or "").strip()
+    if not password and not auth_for(url).get("token"):
+        return None, "请输入密码（或先登录一次保存凭据）"
+    if password:
+        if not account:
+            return None, "请输入游戏号"
+        req = urllib.request.Request(
+            url + "/api/login",
+            data=json.dumps({"account": account, "password": password}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            res = json.loads(resp.read().decode("utf-8"))
+        if not res.get("ok"):
+            return None, res.get("message") or "游戏号或密码错误"
+        return res, None
+    saved = auth_for(url)
+    qs = urllib.parse.urlencode({"token": saved.get("token", "")})
+    with urllib.request.urlopen(url + "/api/check?" + qs, timeout=4) as resp:
+        chk = json.loads(resp.read().decode("utf-8"))
+    if not chk.get("authenticated"):
+        return None, "已保存的登录已失效，请输入密码重新登录"
+    return {"ok": True, "token": saved["token"], "name": chk.get("name") or saved.get("account"),
+            "nickname": saved.get("nickname"), "level": saved.get("level", 1)}, None
 
 
 def normalize_url(raw):
@@ -113,8 +175,13 @@ def free_port():
         s.close()
 
 
-def open_game_window(url):
+def open_game_window(url, use_saved_auth=True):
     """用 Edge / Chrome 的 app 模式启动无地址栏窗口，失败则退回系统浏览器"""
+    if use_saved_auth:
+        token = auth_for(url).get("token")
+        if token:
+            sep = "&" if "#" in url else "#"
+            url = url + sep + "token=" + urllib.parse.quote(token, safe="")
     urls = []
     for candidates in (
         [os.path.join(os.environ.get("PROGRAMFILES(X86)", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
@@ -188,7 +255,34 @@ class App:
         ttk.Label(f, text="选择游戏模式", style="Sub.TLabel").pack(pady=(0, 34))
         ttk.Button(f, text="单人游戏", style="Big.TButton", command=lambda: self.show("single")).pack(fill="x", pady=8)
         ttk.Button(f, text="多人游戏", style="Big.TButton", command=lambda: self.show("multi")).pack(fill="x", pady=8)
-        ttk.Label(f, text="单人存档保存在本机；开启作弊即为 OP4 且仅限一人游玩", style="Sub.TLabel").pack(pady=(34, 0))
+        self.auth_status = ttk.Label(f, text="", style="Sub.TLabel", justify="center")
+        self.auth_status.pack(pady=(20, 4))
+        auth_ops = tk.Frame(f)
+        auth_ops.pack()
+        ttk.Button(auth_ops, text="登录 / 切换账号", command=self.open_login_dialog).pack(side="left", padx=4)
+        ttk.Button(auth_ops, text="清除已保存登录", command=self.clear_saved_login).pack(side="left", padx=4)
+        self.refresh_auth_status()
+        ttk.Label(f, text="单人存档保存在本机；开启作弊即为 OP4 且仅限一人游玩", style="Sub.TLabel").pack(pady=(22, 0))
+
+    def refresh_auth_status(self):
+        servers = load_auth()["servers"]
+        if not servers:
+            self.auth_status.config(text="未保存服务器登录（可跳过，不影响游玩）")
+        else:
+            items = [f"{v.get('account', '?')} @ {k}" for k, v in servers.items()]
+            self.auth_status.config(text="已保存登录：" + "；".join(items) + "\n（按服务器分开保存，不会互相串号）")
+
+    def open_login_dialog(self):
+        LoginDialog(self.root)
+        self.refresh_auth_status()
+
+    def clear_saved_login(self):
+        if not load_auth()["servers"]:
+            messagebox.showinfo("提示", "当前没有已保存的登录凭据")
+            return
+        if messagebox.askyesno("清除登录", "确定清除本机已保存的所有服务器登录凭据吗？"):
+            clear_auth()
+            self.refresh_auth_status()
 
     # ---------------- 单人游戏 ----------------
     def build_single(self):
@@ -322,7 +416,7 @@ class App:
         self.running_title.config(text=f"单人世界运行中：{name}" + ("（作弊开 · OP4）" if cheats else ""))
         self.running_addr.config(text=f"本机：{self.single_url}\n局域网（手机可连，同时仅限一人）：{self.single_lan}")
         self.show("running")
-        open_game_window(self.single_url)
+        open_game_window(self.single_url, use_saved_auth=False)
 
     def stop_single(self):
         if self.server_mod:
@@ -486,6 +580,104 @@ class App:
         self.root.destroy()
 
 
+class LoginDialog:
+    """进入 EXE 时的可选登录校验：按服务器链接分别保存凭据，可跳过"""
+
+    def __init__(self, parent):
+        self.parent = parent
+        self.d = tk.Toplevel(parent)
+        self.d.title("登录校验（可选）")
+        self.d.geometry("480x390")
+        self.d.resizable(False, False)
+        self.d.transient(parent)
+        self.d.grab_set()
+        self.d.protocol("WM_DELETE_WINDOW", self.skip)
+
+        saved_servers = load_servers()
+        default_url = saved_servers[0]["url"] if saved_servers else "http://localhost:7249"
+        saved = auth_for(default_url)
+
+        ttk.Label(self.d, text="登录服务器账号（可选）", font=("Microsoft YaHei", 14, "bold")).pack(anchor="w", padx=20, pady=(18, 4))
+        ttk.Label(self.d, text="输入某个服务器中的游戏号与密码进行校验；凭据按服务器分开保存，不会互相串号。",
+                  font=("Microsoft YaHei", 9), foreground="#666", justify="left").pack(anchor="w", padx=20)
+
+        form = tk.Frame(self.d, padx=20, pady=12)
+        form.pack(fill="x")
+        ttk.Label(form, text="服务器链接", font=("Microsoft YaHei", 10)).pack(anchor="w", pady=(0, 3))
+        self.url_var = tk.StringVar(value=default_url)
+        ttk.Entry(form, textvariable=self.url_var, font=("Microsoft YaHei", 11)).pack(fill="x")
+
+        ttk.Label(form, text="游戏号", font=("Microsoft YaHei", 10)).pack(anchor="w", pady=(10, 3))
+        self.account_var = tk.StringVar(value=saved.get("account", ""))
+        ttk.Entry(form, textvariable=self.account_var, font=("Microsoft YaHei", 11)).pack(fill="x")
+
+        ttk.Label(form, text="密码", font=("Microsoft YaHei", 10)).pack(anchor="w", pady=(10, 3))
+        self.password_var = tk.StringVar()
+        ttk.Entry(form, textvariable=self.password_var, show="*", font=("Microsoft YaHei", 11)).pack(fill="x")
+        self.password_var.set("")
+
+        self.status = ttk.Label(self.d, text="", font=("Microsoft YaHei", 9), foreground="#c0392b", justify="left")
+        self.status.pack(anchor="w", padx=20)
+        if saved:
+            self.status.config(text=f"已保存 {saved.get('account')} 的登录凭据；留空密码可直接沿用，或输入密码重新验证",
+                               foreground="#2c7a4b")
+
+        ops = tk.Frame(self.d, padx=20, pady=12)
+        ops.pack(fill="x")
+        self.login_btn = ttk.Button(ops, text="登录并保存", command=self.do_login)
+        self.login_btn.pack(side="left", padx=(0, 8))
+        self.skip_btn = ttk.Button(ops, text="不登录，直接进入", command=self.skip)
+        self.skip_btn.pack(side="left")
+
+        ttk.Label(self.d, text="仅保存服务器签发的会话凭据到本地 JSON，不保存明文密码；随时可在主菜单清除。",
+                  font=("Microsoft YaHei", 9), foreground="#888", justify="left").pack(anchor="w", padx=20, pady=(4, 0))
+        self.account_entry = None
+        self.d.bind("<Return>", lambda _e: self.do_login())
+
+    def set_busy(self, busy):
+        state = "disabled" if busy else "normal"
+        self.login_btn.config(state=state)
+        self.skip_btn.config(state=state)
+
+    def do_login(self):
+        url = self.url_var.get().strip()
+        account = self.account_var.get().strip()
+        password = self.password_var.get()
+        self.status.config(text="正在校验...", foreground="#666")
+        self.set_busy(True)
+
+        def work():
+            try:
+                res, err = verify_login(url, account, password)
+            except urllib.error.HTTPError as exc:
+                res, err = None, f"服务器返回错误 {exc.code}（链接可能不是本游戏服务器）"
+            except Exception:
+                res, err = None, f"无法连接服务器 {url}，请确认服务已启动且链接正确"
+            self.d.after(0, finish, res, err)
+
+        def finish(res, err):
+            self.set_busy(False)
+            if err:
+                self.status.config(text=err, foreground="#c0392b")
+                return
+            key = normalize_url(url)
+            data = load_auth()
+            data["servers"][key] = {
+                "account": res["name"],
+                "token": res["token"],
+                "nickname": res.get("nickname") or res["name"],
+                "level": res.get("level", 1),
+                "saved_at": time.strftime("%Y-%m-%d %H:%M"),
+            }
+            save_auth(data)
+            self.d.destroy()
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def skip(self):
+        self.d.destroy()
+
+
 def selftest():
     """打包自检：不打开界面，直接验证内嵌单人服务端能否在冻结环境中启动"""
     import traceback
@@ -542,7 +734,12 @@ def main():
         raise SystemExit(selftest())
     ensure_dirs()
     root = tk.Tk()
-    App(root)
+    root.withdraw()
+    app = App(root)
+    dlg = LoginDialog(root)
+    root.wait_window(dlg.d)
+    app.refresh_auth_status()
+    root.deiconify()
     root.mainloop()
 
 
