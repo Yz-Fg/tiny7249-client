@@ -7,7 +7,7 @@ private let bgTop = Color(red: 0.06, green: 0.11, blue: 0.20)
 private let bgBottom = Color(red: 0.09, green: 0.17, blue: 0.29)
 
 struct ContentView: View {
-    @AppStorage("tiny7249.servers") private var serversData: Data = Data()
+    @AppStorage("tiny7249.servers") private var serversJSON: String = "[]"
     @State private var page = Page.home
     @State private var activeURL: URL? = nil
     @State private var showAdd = false
@@ -17,8 +17,12 @@ struct ContentView: View {
     private enum Page { case home, single, multi }
 
     private var servers: [ServerEntry] {
-        get { (try? JSONDecoder().decode([ServerEntry].self, from: serversData)) ?? [] }
-        set { serversData = (try? JSONEncoder().encode(newValue)) ?? Data() }
+        get { (try? JSONDecoder().decode([ServerEntry].self, from: Data(serversJSON.utf8))) ?? [] }
+        set {
+            if let d = try? JSONEncoder().encode(newValue) {
+                serversJSON = String(decoding: d, as: UTF8.self)
+            }
+        }
     }
 
     var body: some View {
