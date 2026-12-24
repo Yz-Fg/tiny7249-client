@@ -18,7 +18,7 @@ struct ContentView: View {
 
     private var servers: [ServerEntry] {
         get { (try? JSONDecoder().decode([ServerEntry].self, from: Data(serversJSON.utf8))) ?? [] }
-        set {
+        nonmutating set {
             if let d = try? JSONEncoder().encode(newValue) {
                 serversJSON = String(decoding: d, as: UTF8.self)
             }
