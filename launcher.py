@@ -199,6 +199,7 @@ def centered_geometry(w, h):
 
 
 def center_window(win, w, h):
+    win.update_idletasks()
     win.geometry(centered_geometry(w, h))
 
 
@@ -636,6 +637,8 @@ class LoginDialog:
         self.d.resizable(False, False)
         self.d.transient(parent)
         self.d.grab_set()
+        self.d.lift()
+        self.d.focus_force()
         self.d.protocol("WM_DELETE_WINDOW", self.skip)
 
         saved_servers = load_servers()
@@ -748,9 +751,19 @@ def window_test():
     root.attributes("-fullscreen", False)
     root.update()
     assert not root.attributes("-fullscreen")
+    # 真实启动流程：主窗口可见后再弹模态登录框，两者都必须已映射可见
+    app = App(root)
+    dlg = LoginDialog(root)
+    root.update()
+    assert root.winfo_ismapped() == 1 and root.winfo_viewable() == 1, "主窗口未映射"
+    assert dlg.d.winfo_ismapped() == 1 and dlg.d.winfo_viewable() == 1, "登录弹窗未映射"
+    login_geo = dlg.d.geometry()
+    assert login_geo.startswith("480x390+"), login_geo
+    dlg.skip()
     root.destroy()
     print(json.dumps({"ok": True, "window": expect, "screen": f"{sw}x{sh}",
-                      "game_window": f"max 1080x680 centered", "f11": True}, ensure_ascii=False))
+                      "login_dialog": login_geo,
+                      "game_window": "max 1080x680 centered", "f11": True}, ensure_ascii=False))
     return 0
 
 
@@ -807,18 +820,21 @@ def selftest():
 
 def main():
     if "--selftest" in sys.argv:
-        raise SystemExit(selftest())
+        code = selftest()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)  # 内嵌服务的非 daemon 线程可能仍存活，强制退出避免残留进程
     if "--window-test" in sys.argv:
         raise SystemExit(window_test())
     enable_dpi_awareness()
     ensure_dirs()
     root = tk.Tk()
-    root.withdraw()
+    # 先让主窗口正常映射并居中，再弹出模态登录框；
+    # 若先 withdraw 隐藏主窗口，Windows 上 transient 登录弹窗会不被映射而“看不见”。
     app = App(root)
     dlg = LoginDialog(root)
     root.wait_window(dlg.d)
     app.refresh_auth_status()
-    root.deiconify()
     root.mainloop()
 
 
