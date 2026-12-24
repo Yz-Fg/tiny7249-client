@@ -486,7 +486,60 @@ class App:
         self.root.destroy()
 
 
+def selftest():
+    """打包自检：不打开界面，直接验证内嵌单人服务端能否在冻结环境中启动"""
+    import traceback
+    import urllib.request
+    import tempfile
+
+    result = {"ok": False}
+    mod = None
+    tmp = None
+    try:
+        ensure_dirs()
+        tmp = tempfile.mkdtemp(prefix="tiny7249_selftest_")
+        port = free_port()
+        env = dict(os.environ)
+        env.update({
+            "SINGLE_PLAYER": "1",
+            "SINGLE_CHEATS": "1",
+            "SINGLE_ACCOUNT": "Player",
+            "HOST": "127.0.0.1",
+            "PORT": str(port),
+            "PUBLIC_DIR": resource_path("public"),
+            "ACCOUNTS_FILE": os.path.join(tmp, "accounts.json"),
+            "CONFIG_FILE": os.path.join(tmp, "server_config.json"),
+            "SAVE_FILE": os.path.join(tmp, "world_save.json"),
+        })
+        os.environ.update(env)
+        spec = importlib.util.spec_from_file_location("single_server_mod", resource_path("server.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        mod.start_background()
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/single", timeout=3) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        result["ok"] = bool(data.get("ok"))
+        result["level"] = data.get("level")
+    except Exception as exc:
+        result["error"] = repr(exc)
+        result["traceback"] = traceback.format_exc()
+    finally:
+        if mod:
+            try:
+                mod.stop_background()
+            except Exception:
+                pass
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+    out = os.path.join(tempfile.gettempdir(), "tiny7249_selftest.txt")
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    return 0 if result["ok"] else 1
+
+
 def main():
+    if "--selftest" in sys.argv:
+        raise SystemExit(selftest())
     ensure_dirs()
     root = tk.Tk()
     App(root)
