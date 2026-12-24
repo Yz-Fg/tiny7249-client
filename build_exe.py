@@ -10,7 +10,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # server.py 由 launcher.py 在运行时通过 importlib 动态加载，
 # PyInstaller 静态分析看不到它的依赖，必须显式声明隐藏导入。
 HIDDEN = [
-    "base64", "hashlib", "_hashlib", "hmac", "json", "math", "os",
+    "base64", "ctypes", "hashlib", "_hashlib", "hmac", "json", "math", "os",
     "random", "re", "secrets", "shutil", "socket", "socketserver",
     "struct", "sys", "threading", "time", "uuid", "datetime",
     "urllib.parse", "urllib.request", "http.client", "mimetypes",

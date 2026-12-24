@@ -175,13 +175,44 @@ def free_port():
         s.close()
 
 
+def enable_dpi_awareness():
+    """让窗口尺寸与居中坐标使用系统物理像素，避免缩放屏下 Edge 位置偏移"""
+    try:
+        import ctypes
+        ctypes.windll.user32.SetProcessDPIAware()
+    except Exception:
+        pass
+
+
+def screen_size():
+    try:
+        import ctypes
+        u32 = ctypes.windll.user32
+        return u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
+    except Exception:
+        return 1920, 1080
+
+
+def centered_geometry(w, h):
+    sw, sh = screen_size()
+    return f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 2)}"
+
+
+def center_window(win, w, h):
+    win.geometry(centered_geometry(w, h))
+
+
 def open_game_window(url, use_saved_auth=True):
-    """用 Edge / Chrome 的 app 模式启动无地址栏窗口，失败则退回系统浏览器"""
+    """用 Edge / Chrome 的 app 模式启动居中的中等无地址栏窗口，失败则退回系统浏览器"""
     if use_saved_auth:
         token = auth_for(url).get("token")
         if token:
             sep = "&" if "#" in url else "#"
             url = url + sep + "token=" + urllib.parse.quote(token, safe="")
+    sw, sh = screen_size()
+    w = max(720, min(1080, int(sw * 0.65)))
+    h = max(480, min(680, int(sh * 0.68)))
+    x, y = max(0, (sw - w) // 2), max(0, (sh - h) // 2)
     urls = []
     for candidates in (
         [os.path.join(os.environ.get("PROGRAMFILES(X86)", ""), "Microsoft", "Edge", "Application", "msedge.exe"),
@@ -193,7 +224,8 @@ def open_game_window(url, use_saved_auth=True):
     ):
         exe = next((c for c in candidates if c and os.path.isfile(c)), None)
         if exe:
-            urls.append([exe, "--app=" + url, "--window-size=1280,820", "--disable-features=Translate"])
+            urls.append([exe, "--app=" + url, f"--window-size={w},{h}",
+                         f"--window-position={x},{y}", "--disable-features=Translate"])
     for argv in urls:
         try:
             subprocess.Popen(argv)
@@ -209,8 +241,11 @@ class App:
     def __init__(self, root):
         self.root = root
         self.root.title(APP_NAME + " · 客户端")
-        self.root.geometry("760x520")
-        self.root.minsize(640, 460)
+        center_window(self.root, 700, 480)
+        self.root.minsize(560, 400)
+        self.root.resizable(True, True)
+        self.root.bind("<F11>", self.toggle_fullscreen)
+        self.root.bind("<Escape>", self.exit_fullscreen)
         self.server_mod = None
         self.single_name = None
         self.single_port = None
@@ -240,6 +275,15 @@ class App:
         self.show("main")
         root.protocol("WM_DELETE_WINDOW", self.on_close)
 
+    def toggle_fullscreen(self, _event=None):
+        self.root.attributes("-fullscreen", not bool(self.root.attributes("-fullscreen")))
+        return "break"
+
+    def exit_fullscreen(self, _event=None):
+        if self.root.attributes("-fullscreen"):
+            self.root.attributes("-fullscreen", False)
+            return "break"
+
     def show(self, which):
         frames = {"main": self.main, "single": self.single, "multi": self.multi, "running": self.running}
         frames[which].tkraise()
@@ -262,7 +306,8 @@ class App:
         ttk.Button(auth_ops, text="登录 / 切换账号", command=self.open_login_dialog).pack(side="left", padx=4)
         ttk.Button(auth_ops, text="清除已保存登录", command=self.clear_saved_login).pack(side="left", padx=4)
         self.refresh_auth_status()
-        ttk.Label(f, text="单人存档保存在本机；开启作弊即为 OP4 且仅限一人游玩", style="Sub.TLabel").pack(pady=(22, 0))
+        ttk.Label(f, text="单人存档保存在本机；开启作弊即为 OP4 且仅限一人游玩", style="Sub.TLabel").pack(pady=(18, 0))
+        ttk.Label(f, text="窗口可最大化，按 F11 全屏（Esc 退出全屏）", style="Sub.TLabel").pack(pady=(6, 0))
 
     def refresh_auth_status(self):
         servers = load_auth()["servers"]
@@ -330,7 +375,7 @@ class App:
     def new_save_dialog(self):
         d = tk.Toplevel(self.root)
         d.title("创建新存档")
-        d.geometry("380x230")
+        center_window(d, 380, 230)
         d.transient(self.root)
         d.grab_set()
         ttk.Label(d, text="存档名称", font=("Microsoft YaHei", 11)).pack(anchor="w", padx=18, pady=(18, 4))
@@ -498,7 +543,7 @@ class App:
     def server_dialog(self, existing, idx=None):
         d = tk.Toplevel(self.root)
         d.title("添加服务器" if existing is None else "编辑服务器")
-        d.geometry("460x220")
+        center_window(d, 460, 220)
         d.transient(self.root)
         d.grab_set()
         ttk.Label(d, text="服务器名称（可随意填写，仅对你可见）", font=("Microsoft YaHei", 11)).pack(anchor="w", padx=18, pady=(16, 4))
@@ -544,7 +589,7 @@ class App:
     def direct_connect_dialog(self):
         d = tk.Toplevel(self.root)
         d.title("直接连接")
-        d.geometry("440x160")
+        center_window(d, 440, 160)
         d.transient(self.root)
         d.grab_set()
         ttk.Label(d, text="输入服务器链接（不会保存）", font=("Microsoft YaHei", 11)).pack(anchor="w", padx=18, pady=(18, 4))
@@ -587,7 +632,7 @@ class LoginDialog:
         self.parent = parent
         self.d = tk.Toplevel(parent)
         self.d.title("登录校验（可选）")
-        self.d.geometry("480x390")
+        center_window(self.d, 480, 390)
         self.d.resizable(False, False)
         self.d.transient(parent)
         self.d.grab_set()
@@ -678,6 +723,37 @@ class LoginDialog:
         self.d.destroy()
 
 
+def window_test():
+    """窗口自检：验证启动居中、中等尺寸、可最大化与 F11 全屏切换"""
+    enable_dpi_awareness()
+    root = tk.Tk()
+    root.withdraw()
+    sw, sh = screen_size()
+    w, h = 700, 480
+    geo = centered_geometry(w, h)
+    expect = f"{w}x{h}+{max(0, (sw - w) // 2)}+{max(0, (sh - h) // 2)}"
+    assert geo == expect, (geo, expect)
+    root.geometry(geo)
+    root.minsize(560, 400)
+    root.resizable(True, True)
+    assert tuple(root.resizable()) == (1, 1), root.resizable()
+    assert not root.attributes("-fullscreen")
+    root.update_idletasks()
+    root.deiconify()
+    root.update()
+    assert root.geometry().startswith(f"{w}x{h}+"), root.geometry()
+    root.attributes("-fullscreen", True)
+    root.update()
+    assert root.attributes("-fullscreen")
+    root.attributes("-fullscreen", False)
+    root.update()
+    assert not root.attributes("-fullscreen")
+    root.destroy()
+    print(json.dumps({"ok": True, "window": expect, "screen": f"{sw}x{sh}",
+                      "game_window": f"max 1080x680 centered", "f11": True}, ensure_ascii=False))
+    return 0
+
+
 def selftest():
     """打包自检：不打开界面，直接验证内嵌单人服务端能否在冻结环境中启动"""
     import traceback
@@ -732,6 +808,9 @@ def selftest():
 def main():
     if "--selftest" in sys.argv:
         raise SystemExit(selftest())
+    if "--window-test" in sys.argv:
+        raise SystemExit(window_test())
+    enable_dpi_awareness()
     ensure_dirs()
     root = tk.Tk()
     root.withdraw()

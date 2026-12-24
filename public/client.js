@@ -1232,6 +1232,19 @@ window.addEventListener('keydown', (e) => {
     if (uiMode === 'play' || uiMode === 'esc' || uiMode === 'debug') toggleDebug();
     return;
   }
+  if (e.code === 'F11' || e.key === 'F11') {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      if (!document.fullscreenElement) {
+        const req = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+        if (req && req.catch) req.catch(() => {});
+      } else if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } catch (_) {}
+    return;
+  }
   if (uiMode === 'chat' || uiMode === 'auth' || uiMode === 'offline' || uiMode === 'blocked') return;
   if (e.key === 'Escape') {
     e.preventDefault();
