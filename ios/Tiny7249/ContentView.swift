@@ -183,9 +183,9 @@ struct ContentView: View {
 
             HStack(spacing: 12) {
                 Button("添加服务器") { showAdd = true }
-                    .modifier(SmallButtonStyle(primary: false))
+                    .buttonStyle(SmallButtonStyle(primary: false))
                 Button("直接连接") { showDirect = true }
-                    .modifier(SmallButtonStyle(primary: true))
+                    .buttonStyle(SmallButtonStyle(primary: true))
             }
         }
         .padding(.horizontal, 16)
