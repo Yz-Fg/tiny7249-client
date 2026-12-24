@@ -1,0 +1,25 @@
+name: Tiny7249
+options:
+  bundleIdPrefix: app.tiny7249
+  deploymentTarget:
+    iOS: "16.0"
+  generateEmptyDirectories: true
+targets:
+  Tiny7249:
+    type: application
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Tiny7249
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.tiny7249.client
+      PRODUCT_NAME: Tiny7249
+      DISPLAY_NAME: 7249 小世界
+      TARGETED_DEVICE_FAMILY: "1,2"
+      SUPPORTED_PLATFORMS: iphoneos iphonesimulator
+      SWIFT_VERSION: "5.9"
+      CODE_SIGNING_ALLOWED: NO
+      CODE_SIGNING_REQUIRED: NO
+      CODE_SIGN_IDENTITY: ""
+      GENERATE_INFOPLIST_FILE: NO
+      INFOPLIST_FILE: Tiny7249/Info.plist

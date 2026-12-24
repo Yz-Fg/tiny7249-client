@@ -1,0 +1,7 @@
+build/
+__pycache__/
+*.pyc
+*.pyo
+ios/Tiny7249.xcodeproj/
+ios/Payload/
+ios/*.ipa
